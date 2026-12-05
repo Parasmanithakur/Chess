@@ -1,0 +1,7 @@
+chess>=1.10
+pygame>=2.1
+numpy
+pytest
+fastapi>=0.110
+uvicorn[standard]>=0.29
+httpx  # for FastAPI TestClient in tests
