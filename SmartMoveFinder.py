@@ -1,290 +1,127 @@
+"""Move finder used by the pygame UI (ChessMain.py).
+
+The search itself lives in the ``chessai`` package, which runs on python-chess
+for fast and correct legality checks. This module converts ChessEng's
+GameState to a python-chess board, searches it, and maps the answer back to
+one of ChessEng's own Move objects.
+"""
 import random
-pieceScore ={"K":0,"Q":10,"R":5,"N":3,"B":3,"P":1}
-CHECKMATE =1000
-STALEMATE =0
-DEPTH =4
-counter=0
-Tcounter=0
-Tcounter1=0
-transpositionTable =dict()
-knightSocres=[[1,1,1,1,1,1,1,1],
-              [1,2,2,2,2,2,2,1],
-              [1,2,3,3,3,3,2,1],
-              [1,2,3,4,4,3,3,1],
-              [1,2,3,4,4,3,3,1],
-              [1,2,3,3,3,3,2,1],
-              [1,2,2,2,2,2,2,1],
-              [1,1,1,1,1,1,1,1]]
 
-bishopScores=[[4,3,2,1,1,2,3,4],
-              [3,4,3,2,2,3,4,3],
-              [2,3,4,3,3,4,3,2],
-              [1,2,3,4,4,3,2,1],
-              [1,2,3,4,4,3,2,1],
-              [2,3,4,3,3,4,3,2],
-              [3,4,3,2,2,3,4,3],
-              [4,3,2,1,1,2,3,4]] 
-              
-queenScores =[[1,1,1,3,1,1,3,1] ,
-              [1,2,3,3,3,1,1,1],
-              [1,4,3,3,3,4,2,1],
-              [1,2,3,3,3,2,2,1],
-              [1,2,3,3,3,2,2,1],
-              [1,4,3,3,3,4,2,1],
-              [1,1,2,3,3,1,1,1],
-              [1,1,1,3,1,1,3,1]]    
-              
-rookScores= [[4,3,4,4,4,4,3,4],
-              [4,4,4,4,4,4,4,4],
-              [1,1,2,3,3,2,1,1],
-              [1,2,3,4,4,3,2,1],
-              [1,2,3,4,4,3,2,1],
-              [1,1,2,3,3,2,1,1],
-              [4,4,4,4,4,4,4,4],
-              [4,3,4,4,4,4,3,4]]
+import chess
 
-whitePawnScores=[[8,8,8,8,8,8,8,8],
-                 [8,8,8,8,8,8,8,8],
-                 [5,6,6,7,7,6,6,5],
-                 [2,3,3,5,5,3,3,2],
-                 [1,2,3,4,4,3,2,1],
-                 [1,1,2,3,3,2,1,1],
-                 [1,1,1,0,0,1,1,1],
-                 [0,0,0,0,0,0,0,0]]  
-                 
-blackPawnScores=[[0,0,0,0,0,0,0,0],
-                  [1,1,1,0,0,1,1,1],
-                  [1,1,2,3,3,2,1,1],
-                  [1,2,3,4,4,3,2,1],
-                  [2,3,3,5,5,3,3,2],
-                  [5,6,6,7,7,6,6,5],
-                  [8,8,8,8,8,8,8,8],
-                 [8,8,8,8,8,8,8,8]]
-                  
-              
-kingneScores=[  [1,1,3,1,1,1,3,1],
-              [1,1,1,1,1,1,1,1],
-              [1,1,1,1,1,1,1,1],
-              [1,1,1,1,1,1,1,1],
-              [1,1,1,1,1,1,1,1],
-              [1,1,1,1,1,1,1,1],
-              [1,1,1,1,1,1,1,1],
-              [1,1,3,1,1,1,3,1]] 
-kingScores= [
-    [  2.0,  2.0,  3.0,  0.0,  0.0,  1.0,  3.0,  2.0 ] ,
-    [  2.0,  2.0,  0.0,  0.0,  0.0,  0.0,  2.0,  2.0 ], 
-    [ -3.0, -4.0, -4.0, -5.0, -5.0, -4.0, -4.0, -3.0],
-    [ -3.0, -4.0, -4.0, -5.0, -5.0, -4.0, -4.0, -3.0],
-    [ -2.0, -3.0, -3.0, -4.0, -4.0, -3.0, -3.0, -2.0],
-    [ -1.0, -2.0, -2.0, -2.0, -2.0, -2.0, -2.0, -1.0],
-    [  2.0,  2.0,  0.0,  0.0,  0.0,  0.0,  2.0,  2.0 ],
-    [  2.0,  2.0,  3.0,  0.0,  0.0,  1.0,  3.0,  2.0 ] ]             
-scoreList =[]      
-     
-piecePositionScores={"N": knightSocres,"B":bishopScores,"K":kingScores,"R":rookScores,"Q":queenScores,"wP":whitePawnScores,"bP":blackPawnScores}            
+from chessai import Searcher
+from chessai.search import MATE_BOUND
+
+DEPTH = 64          # maximum depth; the time limit normally stops the search first
+TIME_LIMIT = 2.0    # seconds per AI move
+
+_searcher = Searcher()
+scoreList = []
+
+
 def findRandomMove(validMoves):
-    return validMoves[random.randint(0,len(validMoves)-1)]
-    
-# def findBestMove(gs,validMoves):
-   # turnMultiplier = 1 if gs.whiteMove else -1
-   
-   # #maxScore =CHECKMATE
-   # opponentMinMaxScore=CHECKMATE 
-   # bestPlayerMove =None
-   # random.shuffle(validMoves     )
-   # for playerMove in validMoves:
-     # gs.makeMove(playerMove)
-     # opponentsMoves =gs.getValidMoves()
-     # if gs.stalemate:
-        # opponentMaxScore=STALEMATE
-     # elif gs.checkmate:
-        # opponentMaxScore=-CHECKMATE     
-    
-     # else: 
-      # opponentMaxScore =-CHECKMATE
-      # for opponentsMove in opponentsMoves:
-       # gs.makeMove(opponentsMove)
-       # gs.getValidMoves()
-       # if gs.checkmate:
-        # score =-turnMultiplier*CHECKMATE
-       # elif gs.stalemate:
-        # score =STALEMATE
-       # else :   
-        # score =-turnMultiplier *scoreMaterial(gs.board)
-       # if score>opponentMaxScore:
-         # opponentMaxScore=score
-     # #  bestPlayerMove =playerMove
-       # gs.undoMove()
-     # if opponentMaxScore< opponentMinMaxScore:
-       # opponentMinMaxScore=opponentMaxScore
-       # bestPlayerMove=playerMove
-     # gs.undoMove()  
-   # return bestPlayerMove
+    return validMoves[random.randint(0, len(validMoves) - 1)]
 
-#def findBestMove(gs,validMoves):
- #'''helper method to make first recursive callable'''
- 
-def findBestMove(gs,validMoves,returnQueue):
-     global nextMove,counter,scoreList,Tcounter,Tcounter1
-     random.shuffle(validMoves)
-     nextMove=None
-     counter=0
-     #findMoveMax(gs,validMoves,DEPTH,gs.whiteMove)
-     #findMoveNegaMax(gs,validMoves,DEPTH,1 if gs.whiteMove else -1)
-     scoreT=findMoveNegaMaxAlphaBeta(gs,validMoves,DEPTH,-CHECKMATE,CHECKMATE,1 if gs.whiteMove else -1)     
-     
-     print(scoreT)
-     print(counter,Tcounter,Tcounter1)
-     returnQueue.put(nextMove)     
-def findMoveMinMax(gs,validMoves,depth,whiteMove):
-    global nextMoves
-        
-    if depth==0:
 
-      return scoreMaterial(gs.board)
-    if whiteMove:
-      
-       maxScore =-CHECKMATE
-       for move in validMoves:
-         gs.makeMove(move)
-         nextMoves=gs.getValidMoves()
-         score=findMoveMinMax(gs,nextMoves,depth -1,False)
-         if score> maxScore:
-           maxScore =score
-           if depth==DEPTH:
-            nextMove =move
-         gs.undoMove() 
-       return maxScore  
-              
+def _square(row, col):
+    """ChessEng (row 0 = rank 8) to a python-chess square."""
+    return chess.square(col, 7 - row)
+
+
+def gameStateToBoard(gs):
+    """Build a python-chess Board for a ChessEng GameState.
+
+    The move log is replayed from the start position so repetitions are known
+    to the search. If that is not possible (for example a position loaded from
+    FEN), the board is built from the current position alone.
+    """
+    board = chess.Board()
+    try:
+        for move in gs.moveLog:
+            uci = _square(move.startRow, move.startCol), _square(move.endRow, move.endCol)
+            promotion = chess.QUEEN if move.isPawnPromotion else None
+            board.push(board.find_move(uci[0], uci[1], promotion))
+        if _placement(board) == _placement_from_gs(gs) and board.turn == gs.whiteMove:
+            return board
+    except (ValueError, AttributeError):
+        pass
+    return chess.Board(_fen_from_gs(gs))
+
+
+def _placement(board):
+    return board.board_fen()
+
+
+def _placement_from_gs(gs):
+    rows = []
+    for row in gs.board:
+        out, empty = "", 0
+        for sq in row:
+            if sq == "--":
+                empty += 1
+                continue
+            if empty:
+                out += str(empty)
+                empty = 0
+            out += sq[1].upper() if sq[0] == "w" else sq[1].lower()
+        if empty:
+            out += str(empty)
+        rows.append(out)
+    return "/".join(rows)
+
+
+def _fen_from_gs(gs):
+    rights = gs.currentCastlingRight
+    castling = ("K" if rights.wks else "") + ("Q" if rights.wqs else "") \
+        + ("k" if rights.bks else "") + ("q" if rights.bqs else "")
+    ep = "-"
+    if gs.enpassantPossible:
+        r, c = gs.enpassantPossible
+        ep = chess.square_name(_square(r, c))
+    turn = "w" if gs.whiteMove else "b"
+    board = chess.Board(f"{_placement_from_gs(gs)} {turn} {castling or '-'} {ep} 0 {len(gs.moveLog) // 2 + 1}")
+    board.castling_rights = board.clean_castling_rights()  # drop rights the pieces no longer allow
+    return board.fen()
+
+
+def _to_engine_move(move, validMoves):
+    for m in validMoves:
+        if _square(m.startRow, m.startCol) == move.from_square and _square(m.endRow, m.endCol) == move.to_square:
+            return m
+    return None
+
+
+def findBestMove(gs, validMoves, returnQueue=None):
+    """Search the position and return (and put on returnQueue) a ChessEng Move."""
+    global scoreList
+    board = gameStateToBoard(gs)
+    # Only allow moves that ChessEng also accepts, so the UI can always play the answer.
+    allowed = [m for m in board.legal_moves if _to_engine_move(m, validMoves) is not None]
+    if not allowed:
+        best = findRandomMove(validMoves) if validMoves else None
     else:
-        minScore =CHECKMATE
-        for move in validMoves:
-          gs.makeMove(move)
-          nextMoves=gs.getValidMoves()
-          score= findMoveMinMax(gs,nextMoves,depth-1,True)
-          if score< minScore:
-            minScore =score
-            if depth==DEPTH:
-             nextMove =move
-             #random.shuffle(validMoves     )
-          gs.undoMove()
-        return minScore          
-    
-def findMoveNegaMax(gs,validMoves,depth,turnMultiplier):
-  global nextMove,counter
-  counter+=1
-  if depth==0:
-     return turnMultiplier*scoreBoard(gs)
-  maxScore=-CHECKMATE
-  for move in validMoves:
-    gs.makeMove(move)
-    nextMoves=gs.getValidMoves()
-    score=-findMoveNegaMax(gs,nextMoves,depth-1,-turnMultiplier)
-    if score> maxScore:
-      maxScore=score 
-      if depth==DEPTH:
-        nextMove=move
-        
-    gs.undoMove()
-  return maxScore  
-       
-def findMoveNegaMaxAlphaBeta (gs,validMoves,depth,alpha,beta,turnMultiplier):
-  global nextMove,counter,Tcounter,Tcounter1,transpositionTable
-  counter+=1
-  if depth==0:
-     
-     temp=gs.fen()
-     transpositionTable[temp]=nextMove
-     return turnMultiplier*scoreBoard(gs)
-  #move ordering -future implementation
- 
-  Tcounter1=len(transpositionTable)   
-  maxScore=-CHECKMATE
-  for move in validMoves:
-    if  gs.fen() in transpositionTable.keys():  
-      nextMove=transpositionTable[gs.fen()]
-      print("use of trnasp",nextMove)
-      print(gs.fen())
-      Tcounter+=1
-      return turnMultiplier*scoreBoard(gs)
-    gs.makeMove(move)
-    nextMoves=gs.getValidMoves()
-   
-    score=-findMoveNegaMaxAlphaBeta(gs,nextMoves,depth-1,-beta,-alpha,-turnMultiplier)
-    if score> maxScore:
-      maxScore=score 
-      if depth==DEPTH:
-        #temp=gs.fen()
-        #transpositionTable[temp]=move
-        #print(temp)
-        nextMove=move
-        #nextMove=transpositionTable[temp]
-        print(move,score)
-        
-    gs.undoMove()
-    if maxScore> alpha: #pruning
-      alpha =maxScore
-    if alpha>=beta:
-       break    
-  
-  return maxScore  
-             
+        result = _searcher.search(board, max_depth=DEPTH, time_limit=TIME_LIMIT, root_moves=allowed)
+        best = _to_engine_move(result.move, validMoves)
+        if result.mate_in is not None:
+            text = f"mate in {abs(result.mate_in)}" if result.mate_in > 0 else f"mated in {abs(result.mate_in)}"
+        else:
+            text = f"{result.score / 100:+.2f}"
+        scoreList = [text]
+        print(f"AI: {result.move} ({text}) depth {result.depth}, {result.nodes} nodes, {result.time:.1f}s")
+    if returnQueue is not None:
+        returnQueue.put(best)
+    return best
 
-'''
-a positive score is good for white and a negative is for black'''
-
-def scoreBoard(gs):
-    if gs.checkmate:
-      if gs.whiteMove:
-         return -CHECKMATE #black wins
-      else:
-         return CHECKMATE
-    elif gs.stalemate:
-      return STALEMATE    
-       
-    
-    score =0
-    for row in range(len(gs.board)):
-       for col in range(len(gs.board[row])):
-          square=gs.board[row][col]
-          if square !="--":
-           #score it positionally
-           piecePositionScore=0
-           if square[1]=="P":  
-             piecePositionScore =piecePositionScores[square][row][col]   
-                  
-                     
-           else: 
-            piecePositionScore =piecePositionScores[square[1]][row][col] 
-          
-           if square[0] =='w':
-           
-              score+=pieceScore[square[1]]+piecePositionScore*0.1
-            
-           elif square[0] =='b':
-              score= score-(pieceScore[square[1]]+piecePositionScore *0.1)
-            
-    return score
-'''
-Score board based on material'''
-def scoreMaterial(board):
-    score =0
-    for row in board:
-       for square in row :
-          if square[0] =='w':
-            score+=pieceScore[square[1]]
-          elif square[0] =='b':
-            score-= pieceScore[square[1]]  
-            
-    return score 
 
 def scoreReturn():
-   global scoreList
-   return scoreList
-   
-   
+    return scoreList
 
-def newScoreMaterial(board):
-   return
-   
-     
+
+def scoreBoard(gs):
+    """Static evaluation in pawns, positive = good for White (kept for old callers)."""
+    from chessai import evaluate
+    board = gameStateToBoard(gs)
+    if board.is_checkmate():
+        return -MATE_BOUND if board.turn == chess.WHITE else MATE_BOUND
+    score = evaluate(board) / 100
+    return score if board.turn == chess.WHITE else -score
