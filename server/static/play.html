@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess game</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main>
+  <div class="game">
+    <div id="board"></div>
+    <div class="side">
+      <div id="status">Connecting…</div>
+      <div id="players"></div>
+      <div id="invite">
+        <label>Send this link to your opponent
+          <input id="link" readonly>
+        </label>
+        <button id="copy">Copy link</button>
+      </div>
+      <div class="row">
+        <button id="resign">Resign</button>
+        <button id="offer">Offer draw</button>
+        <button id="claim" hidden>Claim draw</button>
+      </div>
+      <div class="row" id="offerbox" hidden>
+        <span>Your opponent offers a draw.</span>
+        <button id="accept">Accept</button>
+        <button id="decline">Decline</button>
+      </div>
+      <label>Promote to
+        <select id="promo"><option value="q">Queen</option><option value="r">Rook</option><option value="b">Bishop</option><option value="n">Knight</option></select>
+      </label>
+      <div id="moves"></div>
+      <div id="err" class="err"></div>
+      <a href="/">New game</a>
+    </div>
+  </div>
+</main>
+<script>
+const roomId = location.pathname.split('/').pop();
+const tokenKey = 'chess-token-' + roomId;
+const GLYPH = {K:'♔',Q:'♕',R:'♖',B:'♗',N:'♘',P:'♙',k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};
+const FILES = 'abcdefgh';
+const $ = (id) => document.getElementById(id);
+let me = null, state = null, selected = null, ws = null, retry = 0;
+
+$('link').value = location.href;
+$('copy').onclick = () => navigator.clipboard.writeText(location.href);
+const send = (msg) => ws && ws.readyState === 1 && ws.send(JSON.stringify(msg));
+$('resign').onclick = () => confirmed('Resign this game?') && send({type: 'resign'});
+$('offer').onclick = () => send({type: 'offer_draw'});
+$('accept').onclick = () => send({type: 'accept_draw'});
+$('decline').onclick = () => send({type: 'decline_draw'});
+$('claim').onclick = () => send({type: 'claim_draw'});
+function confirmed(q) { return window.confirm(q); }
+
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws/${roomId}`);
+  ws.onopen = () => { retry = 0; ws.send(JSON.stringify({type: 'join', token: localStorage.getItem(tokenKey)})); };
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.type === 'joined') {
+      me = msg.color;
+      if (msg.token) localStorage.setItem(tokenKey, msg.token);
+    } else if (msg.type === 'state') {
+      state = msg; selected = null; $('err').textContent = ''; render();
+    } else if (msg.type === 'error') {
+      $('err').textContent = msg.message;
+    }
+  };
+  ws.onclose = (ev) => {
+    if (ev.code === 4404) { $('status').textContent = 'This game does not exist or has expired.'; return; }
+    $('status').textContent = 'Disconnected. Reconnecting…';
+    setTimeout(connect, Math.min(1000 * 2 ** retry++, 10000));
+  };
+}
+
+function squares(fen) {
+  const rows = fen.split(' ')[0].split('/');
+  const out = {};
+  rows.forEach((row, i) => {
+    let f = 0;
+    for (const ch of row) {
+      if (/\d/.test(ch)) f += +ch; else { out[FILES[f] + (8 - i)] = ch; f++; }
+    }
+  });
+  return out;
+}
+
+function render() {
+  const pieces = squares(state.fen);
+  const flip = me === 'black';
+  const myTurn = !state.result && me === state.turn;
+  const targets = selected ? state.legal_moves.filter(m => m.startsWith(selected)).map(m => m.slice(2, 4)) : [];
+  const kingSq = state.check ? Object.keys(pieces).find(s => pieces[s] === (state.turn === 'white' ? 'K' : 'k')) : null;
+  const last = state.last_move ? [state.last_move.slice(0, 2), state.last_move.slice(2, 4)] : [];
+  const board = $('board');
+  board.innerHTML = '';
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    const rank = flip ? r + 1 : 8 - r, file = flip ? 7 - c : c;
+    const sq = FILES[file] + rank;
+    const el = document.createElement('div');
+    el.className = 'sq ' + ((file + rank) % 2 ? 'dark' : 'light');
+    if (sq === selected) el.classList.add('sel');
+    if (last.includes(sq)) el.classList.add('last');
+    if (sq === kingSq) el.classList.add('check');
+    if (targets.includes(sq)) el.classList.add('target');
+    el.textContent = pieces[sq] ? GLYPH[pieces[sq]] : '';
+    el.onclick = () => myTurn && click(sq);
+    board.appendChild(el);
+  }
+
+  const seated = state.seats.white && state.seats.black;
+  let status;
+  if (state.result) {
+    const r = state.result;
+    status = (r.winner ? `${cap(r.winner)} wins` : 'Draw') + ` by ${r.reason.replace(/_/g, ' ')} (${r.result})`;
+  } else if (!seated) status = 'Waiting for an opponent to open the link…';
+  else if (!me) status = `Watching. ${cap(state.turn)} to move.`;
+  else status = myTurn ? 'Your move' + (state.check ? ' (check!)' : '') : 'Opponent to move';
+  $('status').textContent = status;
+
+  const who = (c) => {
+    const bot = state.bot && state.bot.color === c;
+    const name = bot ? `Computer (${state.bot.level})` : (me === c ? 'You' : 'Opponent');
+    return `<span class="dot ${state.connected[c] ? 'on' : ''}"></span>${cap(c)}: ${state.seats[c] ? name : 'open seat'}`;
+  };
+  $('players').innerHTML = who('white') + '<br>' + who('black');
+  $('invite').hidden = seated;
+
+  const playing = me && !state.result && seated;
+  $('resign').disabled = !playing;
+  $('offer').disabled = !playing || !!state.bot || state.draw_offer === me;
+  $('offer').textContent = state.draw_offer === me ? 'Draw offered' : 'Offer draw';
+  $('claim').hidden = !(playing && state.can_claim_draw);
+  $('offerbox').hidden = !(playing && state.draw_offer && state.draw_offer !== me);
+
+  let html = '';
+  state.moves.forEach((m, i) => { html += (i % 2 ? '' : `${i / 2 + 1}. `) + m.san + (i % 2 ? '<br>' : ' '); });
+  $('moves').innerHTML = html || '<em>No moves yet</em>';
+  $('moves').scrollTop = 1e6;
+}
+
+function click(sq) {
+  if (selected && state.legal_moves.some(m => m.startsWith(selected + sq))) {
+    const promo = state.legal_moves.some(m => m === selected + sq + 'q');
+    send({type: 'move', uci: selected + sq + (promo ? $('promo').value : '')});
+    selected = null;
+  } else {
+    selected = state.legal_moves.some(m => m.startsWith(sq)) ? sq : null;
+  }
+  render();
+}
+
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+connect();
+</script>
+</body>
+</html>
