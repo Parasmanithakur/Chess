@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main class="home">
+  <h1>Chess</h1>
+  <p>Start a game, then send the link to a friend. Anyone else who opens it watches.</p>
+  <form id="new">
+    <label>Play as
+      <select name="color"><option value="white">White</option><option value="black">Black</option><option value="random">Random</option></select>
+    </label>
+    <label>Opponent
+      <select name="opponent"><option value="human">A friend (share link)</option><option value="bot">Computer</option></select>
+    </label>
+    <label id="lvl" hidden>Level
+      <select name="bot_level"><option>easy</option><option selected>medium</option><option>hard</option></select>
+    </label>
+    <button type="submit">New game</button>
+  </form>
+  <p id="err" class="err"></p>
+</main>
+<script>
+const form = document.getElementById('new');
+form.opponent.onchange = () => { document.getElementById('lvl').hidden = form.opponent.value !== 'bot'; };
+form.onsubmit = async (e) => {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData(form));
+  const r = await fetch('/api/rooms', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const data = await r.json();
+  if (!r.ok) { document.getElementById('err').textContent = data.detail || 'Could not create a game.'; return; }
+  localStorage.setItem('chess-token-' + data.room_id, data.token);
+  location.href = '/play/' + data.room_id;
+};
+</script>
+</body>
+</html>
